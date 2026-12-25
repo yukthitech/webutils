@@ -137,6 +137,39 @@ var lovSharedBase = {
 			this.refreshSearchable();
 		},
 
+		/**
+		 * Returns true when this LOV depends on a parent field which does not have a value yet.
+		 * Such LOV fields are rendered disabled.
+		 */
+		"isParentMissing": function()
+		{
+			return !!(this.fieldInfo && this.fieldInfo.lovDetails && this.fieldInfo.lovDetails.parentField) && !this.parentValue;
+		},
+
+		/**
+		 * When true, selected values are kept (model untouched) when parent value changes, so that
+		 * the owning page can decide which values to retain. Widgets can override this.
+		 */
+		"retainsSelectionOnParentChange": function()
+		{
+			return false;
+		},
+
+		/**
+		 * Used by the form to pass the current parent value (for example when an existing record is
+		 * loaded into the form) without treating it as a parent change.
+		 */
+		"seedParentValue": function(parentVal)
+		{
+			if(!parentVal || this.parentValue === parentVal)
+			{
+				return;
+			}
+
+			this.parentValue = parentVal;
+			this.ensureDependentLovLoaded();
+		},
+
 		"onParentFieldChange": function(newParentVal)
 		{
 			this.parentValue = newParentVal;
@@ -146,8 +179,17 @@ var lovSharedBase = {
 				this.lastFetchedParentValue = undefined;
 				this.pendingParentFetch = undefined;
 				this.clearLovOptions();
-				this.selectedOption = null;
-				this.selectedOptions = [];
+
+				if(!this.retainsSelectionOnParentChange())
+				{
+					this.selectedOption = null;
+					this.selectedOptions = [];
+				}
+			}
+
+			if(this.retainsSelectionOnParentChange())
+			{
+				this.ensureDependentLovLoaded();
 			}
 		},
 
@@ -203,11 +245,8 @@ var lovSharedBase = {
 				this.lovOptions.splice(0, this.lovOptions.length);
 			}
 
-			if(this.emptyOption && this.emptyOption.length > 0)
-			{
-				this.lovOptions.push({"id": "", "label": this.emptyOption});
-			}
-
+			// Note: emptyOption is intentionally NOT added as a selectable row. The field placeholder
+			// already shows the same text, and the row could be picked as a bogus value.
 			for(var lov of lovList)
 			{
 				this.lovOptions.push(lov);
@@ -287,6 +326,22 @@ var lovSharedBase = {
 			}
 
 			return {"id": label, "label": label, "isNew": true};
+		},
+
+		/**
+		 * Makes sure a selected "new" (not yet persisted) option is also part of the option list,
+		 * so selected values always appear in the dropdown (consistent with values added by typing).
+		 */
+		"ensureOptionListed": function(option)
+		{
+			if(!option || !option.isNew || this.lovOptions.indexOf(option) >= 0)
+			{
+				return option;
+			}
+
+			this.lovOptions.push(option);
+			this.refreshSearchable();
+			return option;
 		},
 
 		"onErrorStatus": function(newErrStatus)
@@ -395,21 +450,24 @@ newVueUiComponent('yk-lov-field', {
 
 	"template": `
 		<div class="form-group yk-lov-field" :id="fieldInfo.name" :style="'display:' + display">
-			<label class="webutil-field-label form-label" v-if="!hideLabel && fieldInfo.label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
+			<label class="webutil-field-label form-label" v-if="!hideLabel && fieldInfo.label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
 			<Multiselect
+				:disabled="isParentMissing()"
 				:model-value="isMultiValued() ? selectedOptions : selectedOption"
 				@update:model-value="onSimpleSelect"
 				:options="lovOptions"
 				:multiple="isMultiValued()"
 				:searchable="searchable"
 				:taggable="false"
+				:max-height="220"
 				:close-on-select="!isMultiValued()"
-				:clear-on-select="false"
+				:clear-on-select="true"
 				:preserve-search="true"
+				:show-labels="false"
 				label="label"
 				track-by="id"
 				:placeholder="'Select ' + (fieldInfo.label || '')"
-				:class="{'is-invalid': displayError()}"
+				:class="{'is-invalid': displayError(), 'yk-lov-multi': isMultiValued()}"
 				@open="onDropdownOpen"
 			>
 			</Multiselect>
@@ -448,7 +506,7 @@ newVueUiComponent('yk-editable-lov-field', {
 
 			if(this.lovOptions && this.lovOptions.length > 0)
 			{
-				this.selectedOption = this.findOptionWithLabel(this.fieldValue);
+				this.selectedOption = this.ensureOptionListed(this.findOptionWithLabel(this.fieldValue));
 			}
 			else
 			{
@@ -495,9 +553,10 @@ newVueUiComponent('yk-editable-lov-field', {
 
 	"template": `
 		<div class="form-group yk-editable-lov-field" :id="fieldInfo.name" :style="'display:' + display">
-			<label class="webutil-field-label form-label" v-if="!hideLabel && fieldInfo.label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
+			<label class="webutil-field-label form-label" v-if="!hideLabel && fieldInfo.label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
 			<div class="yk-lov-multiselect-wrap" :class="{'yk-lov-is-new': selectedOption && selectedOption.isNew}">
 				<Multiselect
+					:disabled="isParentMissing()"
 					:model-value="selectedOption"
 					@update:model-value="onEditableSelect"
 					:options="lovOptions"
@@ -505,9 +564,11 @@ newVueUiComponent('yk-editable-lov-field', {
 					:searchable="searchable || isTaggable()"
 					:taggable="isTaggable()"
 					tag-placeholder="Add as new"
+					:max-height="220"
 					:close-on-select="true"
-					:clear-on-select="false"
+					:clear-on-select="true"
 					:preserve-search="true"
+					:show-labels="false"
 					label="label"
 					track-by="label"
 					:placeholder="'Select ' + (fieldInfo.label || '')"
@@ -584,18 +645,33 @@ newVueUiComponent('yk-multi-editable-lov-field', {
 			this.fieldInfo.error = this.formatIndexedErrors(newVal);
 		},
 
+		"retainsSelectionOnParentChange": function()
+		{
+			return true;
+		},
+
 		"syncSelectionFromFieldValue": function()
 		{
 			var labels = Array.isArray(this.fieldValue) ? this.fieldValue : [];
 			var opts = [];
 			for(var label of labels)
 			{
-				var option = this.findOptionWithLabel(label);
+				var option = this.ensureOptionListed(this.findOptionWithLabel(label));
 				if(option)
 				{
 					opts.push(option);
 				}
 			}
+
+			// drop not-yet-persisted options which are no longer selected (e.g. values removed on parent change)
+			for(var i = this.lovOptions.length - 1; i >= 0; i--)
+			{
+				if(this.lovOptions[i].isNew && opts.indexOf(this.lovOptions[i]) < 0)
+				{
+					this.lovOptions.splice(i, 1);
+				}
+			}
+
 			this.selectedOptions = opts;
 		},
 
@@ -675,8 +751,9 @@ newVueUiComponent('yk-multi-editable-lov-field', {
 
 	"template": `
 		<div class="form-group yk-multi-editable-lov-field" :id="fieldInfo.name" :style="'display:' + display">
-			<label class="webutil-field-label form-label" v-if="!hideLabel && fieldInfo.label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
+			<label class="webutil-field-label form-label" v-if="!hideLabel && fieldInfo.label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
 			<Multiselect
+				:disabled="isParentMissing()"
 				:model-value="selectedOptions"
 				@update:model-value="onMultiSelect"
 				:options="lovOptions"
@@ -684,9 +761,11 @@ newVueUiComponent('yk-multi-editable-lov-field', {
 				:searchable="searchable || isTaggable()"
 				:taggable="isTaggable()"
 				tag-placeholder="Add as new"
+				:max-height="220"
 				:close-on-select="false"
-				:clear-on-select="false"
+				:clear-on-select="true"
 				:preserve-search="true"
+				:show-labels="false"
 				label="label"
 				track-by="label"
 				:placeholder="'Add ' + (fieldInfo.label || '')"

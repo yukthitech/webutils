@@ -53,6 +53,13 @@ export var $modelDefService = {
 			}
 		}
 
+		// Multi valued custom (nested model) fields are rendered as multi-row model forms
+		if(fieldDef.fieldType == "CUSTOM_TYPE" && fieldDef.multiValued && fieldDef.customModelName)
+		{
+			dataType = "CUSTOM_TYPE";
+			typeMapping = {"componentType": "yk-multi-row-field", "inputType": "text"};
+		}
+
 		fieldDef.dataType = dataType;
 		fieldDef.inputType = typeMapping["inputType"];
 		fieldDef.componentType = typeMapping["componentType"];

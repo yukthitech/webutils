@@ -109,6 +109,24 @@ public class FieldDef
 	private boolean multiValued;
 	
 	/**
+	 * For {@link FieldType#CUSTOM_TYPE} fields whose (element) type is a {@code @Model}, name of that
+	 * model. Clients can use it to render nested model forms (for multi valued fields, as multi-row forms).
+	 */
+	private String customModelName;
+
+	/**
+	 * For multi-valued {@link FieldType#CUSTOM_TYPE} fields, number of nested-form columns per row.
+	 * Defaults to 4 when not specified.
+	 */
+	private int columnCount = 4;
+
+	/**
+	 * For {@link FieldType#HTML} fields, visible editor height in text lines.
+	 * Defaults to 5 when not specified.
+	 */
+	private int rowCount = 5;
+	
+	/**
 	 * Compatible collection type that can be used for field value population.
 	 */
 	@JsonIgnore
@@ -124,6 +142,11 @@ public class FieldDef
 	 * Indicates that current field needs to occupy full width.
 	 */
 	private boolean fullWidth;
+
+	/**
+	 * When true, this field is the collapsed search form's default field.
+	 */
+	private boolean defaultSearchField;
 	
 	/**
 	 * Format to be used for this field.

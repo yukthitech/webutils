@@ -35,6 +35,12 @@ export function newVueUiComponent(name, vueData){
 			 * Hide the label for the field.
 			 */
 			"hideLabel": {"type": Boolean, default: false},
+
+			/**
+			 * Complete model (all field values) of the form this field belongs to. Needed by validations
+			 * which compare the field with other fields (greaterThan, lessThan, etc).
+			 */
+			"formModel": {"type": Object, default: null},
 		},
 
 		/**
@@ -173,7 +179,7 @@ export function newVueUiComponent(name, vueData){
 					$validationService.validate(
 							this.fieldInfo.dataType,
 							this.fieldInfo.validations, 
-							this.fieldValue, this.data);
+							this.fieldValue, this.formModel || {});
 					
 					/*
 					 * If no errors are presnt, check if component has onValidateValue() method defined and invoke it.
@@ -405,7 +411,7 @@ newVueUiComponent('yk-input-field', {
 	
 	"template": `
 		<div class="form-group">
-			<label v-if="!hideLabel" class="webutil-field-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
+			<label v-if="!hideLabel" class="webutil-field-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
 			<div class="input-group">
 				<input
 					:name="fieldInfo.name"
@@ -521,7 +527,7 @@ newVueUiComponent('yk-input-file', {
 	
 	"template": `
 		<div class="form-group">
-			<label v-if="!hideLabel" class="webutil-field-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
+			<label v-if="!hideLabel" class="webutil-field-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
 			<div class="input-group">
 				<div style="width: 100%; display: inline; border: 1px solid #ced4da; border-radius: 5px;">
 					<div style="display: inline-block; padding: 3px 3px 3px 0.5rem; height: 100%;">
@@ -679,7 +685,7 @@ newVueUiComponent('yk-input-image', {
 	
 	"template": `
 		<div class="form-group">
-			<label v-if="!hideLabel" class="webutil-field-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
+			<label v-if="!hideLabel" class="webutil-field-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
 			<div class="input-group">
 				<div style="display: inline; border: 1px solid #ced4da; border-radius: 5px;">
 					<div ref="contentDiv" :style="'display: inline-block; width: ' + width + 'px; height: ' + height + 'px;'">
@@ -770,6 +776,10 @@ newVueUiComponent('yk-ver-input-field', {
 			if(this.otpSent && oldValue && oldValue !== newVal.valueToVerify) {
 				this.resetOtpState();
 			}
+
+			// Value was set programmatically (typing is handled by contactValue setter), so re-validate
+			// to avoid showing a stale error computed for the previous (empty) value
+			this.validateAndSetValue(this.fieldValue);
 		}
 	},
 	
@@ -930,29 +940,37 @@ newVueUiComponent('yk-ver-input-field', {
 			}, this), 1000);
 		},
 		
-		"onSendOtp": function() {
-			// Validate input value first - required validation
-			if(!this.valueToVerify || this.valueToVerify.trim() === "") {
-				this.fieldInfo.error = "Please enter a valid " + (this.fieldInfo.verificationType === "EMAIL" ? "email address" : "mobile number");
-				return;
+		/**
+		 * Validates the contact value (email / mobile) being verified.
+		 * @returns error message when the value is empty or has invalid format, null when valid.
+		 */
+		"getContactError": function() {
+			var isEmail = (this.fieldInfo.verificationType === "EMAIL");
+			var value = (this.fieldValue && this.fieldValue.valueToVerify) ? ("" + this.fieldValue.valueToVerify).trim() : "";
+			
+			if(value === "") {
+				return "Please enter " + (isEmail ? "email address" : "mobile number");
 			}
 			
-			// Validate format based on verification type
-			var trimmedValue = this.valueToVerify.trim();
-			if(this.fieldInfo.verificationType === "EMAIL") {
+			if(isEmail) {
 				// Basic email format validation
-				var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-				if(!emailRegex.test(trimmedValue)) {
-					this.fieldInfo.error = "Please enter a valid email address";
-					return;
+				if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+					return "Please enter a valid email address";
 				}
-			} else {
+			} else if(!/^\d{10,}$/.test(value)) {
 				// Basic mobile number validation (digits only, at least 10 digits)
-				var mobileRegex = /^\d{10,}$/;
-				if(!mobileRegex.test(trimmedValue)) {
-					this.fieldInfo.error = "Please enter a valid mobile number (at least 10 digits)";
-					return;
-				}
+				return "Please enter a valid mobile number (at least 10 digits)";
+			}
+			
+			return null;
+		},
+		
+		"onSendOtp": function() {
+			// Validate the contact value (empty and format)
+			var contactError = this.getContactError();
+			if(contactError) {
+				this.fieldInfo.error = contactError;
+				return;
 			}
 			
 			// Check if max attempts reached
@@ -1122,12 +1140,13 @@ newVueUiComponent('yk-ver-input-field', {
 		"onValidateValue": function() {
 			// Server-side validation will handle OTP verification
 			// Just ensure we have the required data structure
-			if(!this.fieldValue || !this.fieldValue.valueToVerify) {
-				throw "Please enter " + (this.fieldInfo.verificationType === "EMAIL" ? "email address" : "mobile number");
+			var contactError = this.getContactError();
+			if(contactError) {
+				throw contactError;
 			}
 			
 			if(!this.otpSent || !this.otpToken) {
-				throw "Please request an OTP first by clicking the Verify button.";
+				throw (this.fieldInfo.verificationType === "EMAIL" ? "Verify your email id" : "Verify your mobile number");
 			}
 			
 			if(!this.otpValue || this.otpValue.trim() === "") {
@@ -1156,7 +1175,7 @@ newVueUiComponent('yk-ver-input-field', {
 	
 	"template": `
 		<div class="form-group">
-			<label v-if="!hideLabel" class="webutil-field-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
+			<label v-if="!hideLabel" class="webutil-field-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
 			
 			<!-- Contact Input Field -->
 			<div class="input-group" style="margin-bottom: 0.5rem;">
@@ -1312,7 +1331,7 @@ newVueUiComponent('yk-captcha-field', {
 newVueUiComponent('yk-textarea-field', {
 	"template": `
 		<div class="form-group">
-			<label v-if="!hideLabel" class="webutil-field-label form-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
+			<label v-if="!hideLabel" class="webutil-field-label form-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
 			<textarea
 				:name="fieldInfo.name"
 				:id="fieldInfo.name"
@@ -1425,17 +1444,39 @@ newVueUiComponent('yk-html-editor', {
 			{
 				this.fieldValue = newContent;
 			}
+		},
+
+		/**
+		 * Visible editor height in text lines. Uses fieldInfo.rowCount from @Html, otherwise 5.
+		 */
+		"htmlRowCount": function()
+		{
+			var rows = this.fieldInfo && this.fieldInfo.rowCount;
+			return (rows && rows > 0) ? rows : 5;
+		},
+
+		/**
+		 * Fixed editor body height so the toolbar stays visible and extra content scrolls inside.
+		 */
+		"htmlEditorStyle": function()
+		{
+			return {
+				"height": "calc(" + this.htmlRowCount() + " * 1.5em + 1.5rem)"
+			};
 		}
 	},
 	
 	"template": `
 		<div class="form-group yk-html-editor">
-			<label class="webutil-field-label form-label" v-if="!hideLabel && fieldInfo.label && fieldInfo.label.length &gt; 0">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
-			<div
-				:id="fieldInfo.name"
-				:class="{'is-invalid': displayError()}"
-				ref="editorContainer"
-				></div>
+			<label class="webutil-field-label form-label" v-if="!hideLabel && fieldInfo.label && fieldInfo.label.length &gt; 0">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
+			<!-- is-invalid goes on this wrapper (not on the Quill container), as Quill owns the class of its container -->
+			<div :class="{'is-invalid': displayError()}">
+				<div
+					:id="fieldInfo.name"
+					ref="editorContainer"
+					:style="htmlEditorStyle()"
+					></div>
+			</div>
 			<div class="invalid-feedback" v-if="displayError()">{{fieldInfo.error}}</div>
 		</div>
 	`
@@ -1482,12 +1523,156 @@ newVueUiComponent('yk-switch', {
 	},
 	"template": `
 		<div class="form-group">
-			<label v-if="!hideLabel" class="webutil-field-label form-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label>
+			<label v-if="!hideLabel" class="webutil-field-label form-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
 			<div class="form-check form-switch">
 			  <input class="form-check-input webutil-switch" type="checkbox" :name="fieldInfo.name" :id="fieldInfo.name"
 				v-model="fieldValue" :disabled="fieldInfo.readOnly">
 			</div>			
 			<div class="invalid-feedback" v-if="displayError()">{{fieldInfo.error}}</div>
+		</div>
+	`
+});
+
+/**
+ * Renders a multi valued custom-type (list of nested @Model objects) field as a multi-row model form.
+ * Selected automatically by $modelDefService when field-def has "customModelName" and "multiValued".
+ *
+ * Client side validations: field level validations (required, max/min length of the list) and
+ * validations of every row (through the nested model forms). Server errors can be either a
+ * message (list level) or an array of {index, error} entries (row level).
+ */
+newVueUiComponent('yk-multi-row-field', {
+	"data": {
+		/**
+		 * Property of the row used in the delete-confirmation message. Derived from nested model def.
+		 */
+		"rowLabelProp": "_none_",
+
+		"defaultRow": {}
+	},
+
+	"methods": {
+		"onCreate": function() {
+			if(!this.fieldInfo.customModelName)
+			{
+				return;
+			}
+
+			$restService.fetchModelDef(this.fieldInfo.customModelName, $.proxy(function(modelDef) {
+				for(let fld of modelDef.fields)
+				{
+					if(fld.displayable === false)
+					{
+						continue;
+					}
+
+					let isStringLov = (fld.fieldType == "LIST_OF_VALUES" && fld.lovDetails && fld.lovDetails.actualType === "STRING");
+
+					if(fld.fieldType == "STRING" || isStringLov)
+					{
+						this.rowLabelProp = fld.name;
+						break;
+					}
+				}
+			}, this));
+		},
+
+		"rowColumnCount": function() {
+			var count = this.fieldInfo && this.fieldInfo.columnCount;
+			if(count === 1 || count === 2 || count === 3 || count === 4 || count === 6 || count === 12)
+			{
+				return count;
+			}
+			return 4;
+		},
+
+		"onModelValueChanged": function(newVal) {
+			this.fieldValue = Array.isArray(newVal) ? newVal : [];
+		},
+
+		"reset": function(val) {
+			this.fieldValue = Array.isArray(val) ? val : [];
+		},
+
+		"getFieldValue": function() {
+			return this.fieldValue;
+		},
+
+		/**
+		 * Server errors are array of row errors (displayed by rows) or a list level message.
+		 */
+		"onServerError": function(newVal) {
+			if(Array.isArray(newVal) || !newVal)
+			{
+				this.fieldInfo.error = null;
+				return;
+			}
+
+			this.fieldInfo.error = (typeof(newVal) == "string") ? newVal : JSON.stringify(newVal);
+		},
+
+		"getRowServerErrors": function() {
+			return Array.isArray(this.serverError) ? this.serverError : null;
+		},
+
+		/**
+		 * Checks if all the rows are valid (nested forms are validated, which enables error display
+		 * of invalid rows when error display is enabled).
+		 */
+		"areRowsValid": function() {
+			let rowsRef = this.$refs["rows"];
+
+			if(!rowsRef || !rowsRef.validateAllRows)
+			{
+				return true;
+			}
+
+			return rowsRef.validateAllRows();
+		},
+
+		"onValidateValue": function() {
+			if(!this.areRowsValid())
+			{
+				throw new Error("Please correct the errors in the entries.");
+			}
+		},
+
+		/**
+		 * Rows get (re)built after value change, so row validity is evaluated again once they are rendered.
+		 */
+		"onValueChange": function() {
+			this.$nextTick($.proxy(function() {
+				this.validate();
+			}, this));
+		},
+
+		/**
+		 * Evaluates row validity live (and not from cache), as nested forms may have been rebuilt.
+		 */
+		"getError": function() {
+			if(this.fieldInfo.error)
+			{
+				return this.fieldInfo.error;
+			}
+
+			return this.areRowsValid() ? null : "Please correct the errors in the entries.";
+		}
+	},
+
+	"template": `
+		<div class="form-group yk-multi-row-field" :id="fieldInfo.name">
+			<label v-if="!hideLabel && fieldInfo.label" class="webutil-field-label form-label">{{fieldInfo.label}}<span v-if="isRequired()" style="color:#e74c3c;">*</span>:</label><small v-if="!hideLabel && fieldInfo.description" class="webutil-field-help" :id="fieldInfo.name + '-help'">{{fieldInfo.description}}</small>
+			<yk-multi-row-model-form
+				ref="rows"
+				:model-name="fieldInfo.customModelName"
+				:column-count="rowColumnCount()"
+				:label-prop="rowLabelProp"
+				:default-value="defaultRow"
+				:enable-error="enableError"
+				:server-errors="getRowServerErrors()"
+				v-model="fieldValue">
+			</yk-multi-row-model-form>
+			<div class="invalid-feedback d-block" :id="fieldInfo.name + '-error'" v-if="displayError()">{{fieldInfo.error}}</div>
 		</div>
 	`
 });

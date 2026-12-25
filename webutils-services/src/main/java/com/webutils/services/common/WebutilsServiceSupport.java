@@ -85,6 +85,11 @@ public class WebutilsServiceSupport
 				processListOfValues(model, modelDef, fieldDef);
 				return;
 			}
+
+			if(fieldDef.getFieldType() == FieldType.CUSTOM_TYPE)
+			{
+				processCustomType(model, modelDef, fieldDef);
+			}
 		});
 
 
@@ -360,5 +365,45 @@ public class WebutilsServiceSupport
 				throw new InvalidStateException("Error in setting lov value(s) for field: {}.{}", modelDef.getName(), fieldDef.getName(), ex);
 			}
 		}
+	}
+
+	/**
+	 * Processes nested custom-type models so stored LOVs inside them are persisted on save.
+	 *
+	 * @param model parent model
+	 * @param modelDef parent model definition
+	 * @param fieldDef custom-type field
+	 */
+	@SuppressWarnings("unchecked")
+	private void processCustomType(Object model, ModelDef modelDef, FieldDef fieldDef)
+	{
+		Object value = null;
+
+		try
+		{
+			value = PropertyUtils.getProperty(model, fieldDef.getName());
+		}catch(Exception ex)
+		{
+			throw new InvalidStateException("Error in getting value for field: {}.{}", modelDef.getName(), fieldDef.getName(), ex);
+		}
+
+		if(value == null)
+		{
+			return;
+		}
+
+		if(value instanceof Collection)
+		{
+			for(Object item : (Collection<Object>) value)
+			{
+				if(item != null)
+				{
+					processModel(item, null);
+				}
+			}
+			return;
+		}
+
+		processModel(value, null);
 	}
 }

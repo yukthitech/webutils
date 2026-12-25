@@ -1,7 +1,14 @@
 export var $appConfiguration = {
 	"debugEnabled": true,
 	"errorEnabled": true,
-	"traceEnabled": false
+	"traceEnabled": false,
+
+	/**
+	 * When true, fetched LOV option lists are kept in memory and reused.
+	 * Apps can set this to false so each LOV fetch goes to the server
+	 * (useful when stored LOVs can gain new options during the session).
+	 */
+	"lovCacheEnabled": true
 };
 
 export var $utils = {
@@ -147,9 +154,11 @@ export var $utils = {
 	 * @param initValue initial value to be set before display
 	 * @param callback Callback function that will be called with user input value. If cancel is clicked
 	 * 	callback will be called with null value.
+	 * @param options Optional settings. Supported: {"password": true} to mask the value and show
+	 * 		an eye icon to view/hide it (used for password entry).
 	 */
-	"input" : function(message, initValue, callback) {
-		this.ykDialogs.displayInput(message, initValue, callback);
+	"input" : function(message, initValue, callback, options) {
+		this.ykDialogs.displayInput(message, initValue, callback, options);
 	},
 	
 	"executeWithInProgress": function(func) {

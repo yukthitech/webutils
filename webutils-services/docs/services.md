@@ -61,6 +61,7 @@ Place app-shared types that UI and services both need here (or in `{app}-common`
 | **Never return raw entities as public API contract without care** | Prefer `BasicReadResponse<T>`, dedicated `*Response` / `*Model`. |
 | **UI listings = search** | `@SearchQueryMethod` + query/result models. Do **not** add custom “list all” REST for page tables. |
 | **Search column order = declaration order** | Do **not** add `@SearchFieldInfo(order = …)` just to order columns. Use `@SearchFieldInfo` only for non-default metadata (e.g. `resultType`). |
+| **No `@Required` on search-result models** | Validation annotations (`@Required`, `@MaxLen`, …) have no effect on `*SearchResult` POJOs — do not add them (not even on the `id` key). Use `@NonDisplayable(backend = true)` to hide a key column. |
 | **DTO ↔ entity via `CopyUtils`** | Use `CopyUtils.modelToEntity` / `CopyUtils.entityToModel` instead of hand-written property setters. Name FK model fields `{association}Id` (e.g. `llmModelId` ↔ `llmModel`). |
 | **Editable LOV before persist** | Call `webutilsServiceSupport.processModel(model, null)` so options map/create correctly. |
 | **Repository naming** | `I{Name}Repository extends ICrudRepository<Entity>`. |
@@ -184,7 +185,7 @@ public void update(long id, AgentModel model) {
 ### End-to-end listing (required for UI tables)
 
 1. **Query model** in `{app}-common` — `@Model` + `@Condition` (+ optional `@LOV` filters).
-2. **Result model** in `{app}-common` — `@Model` + `@Field` (+ `@Label`) for columns. Column order follows **field declaration order**; do **not** add `@SearchFieldInfo(order = …)` just to order columns.
+2. **Result model** in `{app}-common` — `@Model` + `@Field` (+ `@Label`) for columns. Column order follows **field declaration order**; do **not** add `@SearchFieldInfo(order = …)` just to order columns, and do **not** add `@Required` or other validation annotations (they are meaningless on result rows).
 3. **Repository method** with `@SearchQueryMethod(name, queryModel)`.
 4. **UI** — `yk-search-form` `query-name` matching that name + `yk-search-results`.
 
@@ -269,6 +270,12 @@ Search result columns follow **field declaration order** on the result model. Pr
 | `@NonDisplayable(backend = true)` | Hidden from display/settings toggles but kept as a backend key (e.g. row `id`) |
 
 Use `@SearchFieldInfo` only for non-default metadata (e.g. `resultType`). Do **not** use `@SearchFieldInfo(order = …)` solely to control column order.
+
+Result models must not carry validation annotations such as `@Required` (including on `id`); they only describe columns.
+
+### Multi-select (list) query criteria
+
+A query-model field of type `List<SomeEnum>` (or a list LOV) with `@Condition(value = "field", op = Operator.IN)` renders as a multi-select. `SearchService.buildConditions` ignores `null` and **empty** collections (no `IN ()`), and converts enum elements to strings like single enum criteria.
 
 ### Context filters
 

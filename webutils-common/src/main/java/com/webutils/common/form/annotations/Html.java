@@ -13,4 +13,9 @@ import java.lang.annotation.Target;
 @Target(ElementType.FIELD)
 public @interface Html
 {
+	/**
+	 * Visible editor height in text lines. The editor keeps this height and scrolls internally.
+	 * @return row count, default 5
+	 */
+	public int rowCount() default 5;
 }

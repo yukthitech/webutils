@@ -10,6 +10,11 @@
 	<validationConfig type="com.yukthitech.validation.annotations.NotEmpty" targetType="java.lang.String" name="required"/>
 
 	<!-- ======================================================================================== -->
+	<!-- Collection (multi valued field) related validations, applied on size of the collection -->
+	<validationConfig type="com.yukthitech.validation.annotations.MaxLen" targetType="java.util.Collection" name="maxLength" attributes="value"/>
+	<validationConfig type="com.yukthitech.validation.annotations.MinLen" targetType="java.util.Collection" name="minLength" attributes="value"/>
+
+	<!-- ======================================================================================== -->
 	<!-- Date related validations -->
 	<validationConfig type="com.yukthitech.validation.annotations.FutureOrToday" targetType="java.util.Date" name="futureOrToday"/>
 	<validationConfig type="com.yukthitech.validation.annotations.GreaterThan" targetType="java.util.Date" name="greaterThanDateField" attributes="field"/>

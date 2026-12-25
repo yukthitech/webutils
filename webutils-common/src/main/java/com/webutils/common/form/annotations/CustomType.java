@@ -13,4 +13,11 @@ import java.lang.annotation.Target;
 @Target(ElementType.FIELD)
 public @interface CustomType
 {
+	/**
+	 * Column count used when this custom type is rendered as a multi-row model form.
+	 * Must be a divisor of 12 (1, 2, 3, 4, 6 or 12).
+	 *
+	 * @return number of fields per row in the nested form
+	 */
+	int columnCount() default 4;
 }

@@ -466,6 +466,8 @@ dialogComponents['yk-dialogs'] = {
 			"inputMessage": "",
 			"inputValue": null,
 			"inputCallback": null,
+			"inputPassword": false, // when true, input dialog accepts a password (masked, with show/hide toggle)
+			"inputShowPassword": false, // current visibility of the password in the input dialog
 			
 			"confirmMessage": "",
 			"confirmResult": false,
@@ -510,10 +512,12 @@ dialogComponents['yk-dialogs'] = {
 			$modalManager.closeModal("webutilsAlertDialog");
 		},
 		
-		"displayInput": function(message, initialValue, callback) {
+		"displayInput": function(message, initialValue, callback, options) {
 			this.inputMessage = this.processMessage(message);
 			this.inputValue = initialValue;
 			this.inputCallback = callback;
+			this.inputPassword = !!(options && options.password);
+			this.inputShowPassword = false;
 			
 			$modalManager.openModal("webutilsInputDialog", {
 				context: {"callback": callback, "$this": this},
@@ -652,7 +656,12 @@ dialogComponents['yk-dialogs'] = {
 						<!-- Content -->
 						<div class="form-group">
 						    <label class="webutil-field-label" v-html="inputMessage"></label>
-						    <input type="text" id="webutils-input-value" class="form-control" v-model="inputValue">
+						    <div class="input-group">
+						        <input :type="inputPassword && !inputShowPassword ? 'password' : 'text'" id="webutils-input-value" class="form-control" v-model="inputValue">
+						        <span class="input-group-text" v-if="inputPassword" id="webutils-input-toggle-password" style="cursor: pointer;" @click="inputShowPassword = !inputShowPassword">
+						            <span :class="inputShowPassword ? 'bi bi-eye' : 'bi bi-eye-slash'"></span>
+						        </span>
+						    </div>
 						</div>
 
 						<!-- Footer -->

@@ -25,8 +25,11 @@ package com.webutils.services.form.model;
 
 import java.lang.reflect.AnnotatedElement;
 
+import org.apache.commons.lang3.StringUtils;
+
 import com.webutils.common.form.annotations.Description;
 import com.webutils.common.form.annotations.Label;
+import com.webutils.common.form.annotations.Model;
 
 /**
  * Util methods used across factories
@@ -86,5 +89,23 @@ public class DefUtils
 		}
 		
 		return null;
+	}
+
+	/**
+	 * Fetches the model name of the specified type, which should be annotated with {@link Model}.
+	 * Name specified on the annotation is used, if not specified simple name of the class is used.
+	 * @param beanType Type for which model name needs to be computed
+	 * @return Model name, or null if the type is not annotated with {@link Model}
+	 */
+	public static String getModelName(Class<?> beanType)
+	{
+		Model model = beanType.getAnnotation(Model.class);
+		
+		if(model == null)
+		{
+			return null;
+		}
+		
+		return StringUtils.isBlank(model.name()) ? beanType.getSimpleName() : model.name();
 	}
 }

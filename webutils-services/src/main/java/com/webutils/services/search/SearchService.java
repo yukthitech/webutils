@@ -450,6 +450,24 @@ public class SearchService
 				value = enumValue.toString();
 			}
 
+			if(value instanceof Collection<?> collectionValue)
+			{
+				//empty collection means no filter (IN () is invalid), enum elements are converted like single enum values
+				if(collectionValue.isEmpty())
+				{
+					continue;
+				}
+
+				List<Object> elements = new ArrayList<>(collectionValue.size());
+
+				for(Object element : collectionValue)
+				{
+					elements.add(element instanceof Enum<?> enumElement ? enumElement.toString() : element);
+				}
+
+				value = elements;
+			}
+
 			SearchCondition searchCondition;
 			if(condition != null)
 			{

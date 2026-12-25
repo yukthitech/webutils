@@ -564,6 +564,41 @@ export var $restService = {
      * @param {*} [parentValue] - An optional parent value for dependent LOVs.
      * @param {boolean} [isNoAuthReq=false] - If `true`, the request is made to a non-authenticated endpoint.
      */
+	/**
+	 * Clears cached LOV values, so that next fetch goes to server. Useful when LOV options are
+	 * known to have changed (for example new options got saved along with a model).
+	 *
+	 * @param lovName Name of the LOV whose cache should be cleared.
+	 * @param parentValue Optional. When specified, only the cache of options under this parent value
+	 * 		is cleared. Otherwise, cache of the LOV for all parent values is cleared.
+	 */
+	"clearLovCache": function(lovName, parentValue)
+	{
+		if(parentValue)
+		{
+			delete this.lovCache[lovName + "-" + parentValue];
+			return;
+		}
+
+		var prefix = lovName + "-";
+
+		for(var key of Object.keys(this.lovCache))
+		{
+			if(key === lovName || key.startsWith(prefix))
+			{
+				delete this.lovCache[key];
+			}
+		}
+	},
+
+	/**
+	 * @returns {boolean} true when LOV responses should be stored in and served from {@code lovCache}.
+	 */
+	"isLovCacheEnabled": function()
+	{
+		return $appConfiguration.lovCacheEnabled !== false;
+	},
+
 	"fetchLovValues": function(name, lovType, successCallback, parentValue, isNoAuthReq)
 	{
 		var cacheKey = name;
@@ -573,7 +608,7 @@ export var $restService = {
 			cacheKey += "-" + parentValue;
 		}
 		
-		if(this.lovCache[cacheKey])
+		if(this.isLovCacheEnabled() && this.lovCache[cacheKey])
 		{
 			successCallback(this.lovCache[cacheKey]);
 			return;
@@ -587,7 +622,10 @@ export var $restService = {
 				lovOptions.push(lov);
 			}
 			
-			this.$this.lovCache[this.cacheKey] = lovOptions;
+			if(this.$this.isLovCacheEnabled())
+			{
+				this.$this.lovCache[this.cacheKey] = lovOptions;
+			}
 			this.successCallback(lovOptions)
 		}, {"$this": this, "successCallback": successCallback, "name": name, "cacheKey": cacheKey});
 		

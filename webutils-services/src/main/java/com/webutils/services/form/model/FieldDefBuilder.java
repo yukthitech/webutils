@@ -45,6 +45,7 @@ import com.webutils.common.ValueWithToken;
 import com.webutils.common.form.annotations.Color;
 import com.webutils.common.form.annotations.CustomType;
 import com.webutils.common.form.annotations.DateTime;
+import com.webutils.common.form.annotations.DefaultSearchField;
 import com.webutils.common.form.annotations.DefaultValue;
 import com.webutils.common.form.annotations.File;
 import com.webutils.common.form.annotations.Format;
@@ -379,6 +380,25 @@ public class FieldDefBuilder
 		else if(field.getAnnotation(CustomType.class) != null || fieldType.getAnnotation(Model.class) != null)
 		{
 			fieldDef.setFieldType(FieldType.CUSTOM_TYPE);
+
+			CustomType customType = field.getAnnotation(CustomType.class);
+			if(customType != null)
+			{
+				fieldDef.setColumnCount(normalizeColumnCount(customType.columnCount()));
+			}
+			
+			// nested models (single or collection element type) can be rendered by clients using model forms
+			String customModelName = DefUtils.getModelName(fieldType);
+			
+			if(customModelName != null)
+			{
+				fieldDef.setCustomModelName(customModelName);
+				
+				if(fieldDef.isMultiValued())
+				{
+					fieldDef.setFullWidth(true);
+				}
+			}
 		}
 		//if it is a simple field
 		else
@@ -403,8 +423,10 @@ public class FieldDefBuilder
 				}
 				else if(field.getAnnotation(Html.class) != null)
 				{
+					Html html = field.getAnnotation(Html.class);
 					fieldDef.setFieldType(FieldType.HTML);
 					fieldDef.setFullWidth(true);
+					fieldDef.setRowCount(normalizeRowCount(html.rowCount()));
 				}
 				else if(field.getAnnotation(Markdown.class) != null)
 				{
@@ -440,6 +462,7 @@ public class FieldDefBuilder
 		NonDisplayable nonDisplayable = field.getAnnotation(NonDisplayable.class);
 		fieldDef.setDisplayable(nonDisplayable == null);
 		fieldDef.setBackend(nonDisplayable != null && nonDisplayable.backend());
+		fieldDef.setDefaultSearchField(field.getAnnotation(DefaultSearchField.class) != null);
 		
 		//if full width is not set because of data type, then check for FullWidth annotation
 		if(!fieldDef.isFullWidth())
@@ -468,5 +491,38 @@ public class FieldDefBuilder
 		}
 		
 		return fieldDef;
+	}
+
+	/**
+	 * Returns a Bootstrap-compatible column count. Invalid values fall back to 4.
+	 *
+	 * @param columnCount requested nested-form column count
+	 * @return a divisor of 12, or 4 when the requested value is not usable
+	 */
+	private int normalizeColumnCount(int columnCount)
+	{
+		if(columnCount == 1 || columnCount == 2 || columnCount == 3 || columnCount == 4
+				|| columnCount == 6 || columnCount == 12)
+		{
+			return columnCount;
+		}
+
+		return 4;
+	}
+
+	/**
+	 * Returns a usable HTML editor row count. Invalid values fall back to 5.
+	 *
+	 * @param rowCount requested editor height in text lines
+	 * @return the requested count when it is at least 1, otherwise 5
+	 */
+	private int normalizeRowCount(int rowCount)
+	{
+		if(rowCount >= 1)
+		{
+			return rowCount;
+		}
+
+		return 5;
 	}
 }

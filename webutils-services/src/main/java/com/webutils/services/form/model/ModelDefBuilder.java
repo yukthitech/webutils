@@ -74,8 +74,7 @@ public class ModelDefBuilder
 			throw new InvalidStateException("Trying to load bean type {} as model, but class is not annotated with @Model", beanType.getName());
 		}
 		
-		String modelName = StringUtils.isBlank(model.name()) ? beanType.getSimpleName() : model.name();
-		return modelName;
+		return DefUtils.getModelName(beanType);
 	}
 
 	/**

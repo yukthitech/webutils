@@ -47,6 +47,13 @@ New-stack tables (`USER`, `STORED_LOV`, `FORM_TOKEN`, `WEBUTILS_SEARCH_SETTINGS`
 - Do **not** put consuming-app status or business rules in webutils (`OtpController`, etc.). Apps override `IWebutilsService.checkOperationState(StateCheckRequest)`.
 - For AutoX/runtime test overrides, use `POST /api/test/config` (role `TEST`, seeded `CUSTOM_SPACE=test` user). Do not add JVM-only test flags. Never grant `TEST` to product roles.
 
+## Search result models
+
+- Result POJOs (`*SearchResult`) use only `@Model`, `@Field`, `@Label` and `@NonDisplayable(backend = true)` (hidden keys like `id`).
+- Do **not** add `@Required` or other validation annotations to result models; they have no effect.
+- Do **not** add `@SearchFieldInfo(order = …)`; column order is field declaration order. Use `@SearchFieldInfo` only for `resultType`.
+- List-of-enum query criteria with `Operator.IN` are supported (empty list is ignored).
+
 ## Unique constraints
 
 - Put user-facing text on `@UniqueConstraint(name = "...", finalName = true, message = "...")`.

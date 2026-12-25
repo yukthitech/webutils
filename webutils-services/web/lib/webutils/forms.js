@@ -95,6 +95,9 @@ formComponents['yk-search-form'] = {
 		return {
 			"modelFieldRows": [
 			],
+			"visibleFields": [
+			],
+			"defaultField": null,
 			"columnClass": "col-md-6",
 			"formData": {
 				"data": {},
@@ -106,7 +109,78 @@ formComponents['yk-search-form'] = {
 			/**
 			 * Working page size — starts from prop, then tracks server response.pageSize.
 			 */
-			"activePageSize": 5
+			"activePageSize": 5,
+			"advancedOpen": false,
+			"advancedFieldsMounted": false,
+			"lastDefaultValueKey": ""
+		}
+	},
+
+	"computed": {
+		"hasAdvancedFields": function() {
+			return this.visibleFields.length > 1;
+		},
+
+		"advancedFields": function() {
+			var defaultName = this.defaultField ? this.defaultField.name : null;
+			return this.visibleFields.filter(function(field) {
+				return field.name !== defaultName;
+			});
+		},
+
+		"advancedFieldRows": function() {
+			var rows = [];
+			var lastRow = null;
+			var columnCount = this.columnCount >= 1 ? this.columnCount : 2;
+
+			for(var i = 0; i < this.advancedFields.length; i++)
+			{
+				var field = this.advancedFields[i];
+				if(!lastRow || lastRow.fields.length >= columnCount || field.fullWidth)
+				{
+					lastRow = { "fields": [], "index": rows.length };
+					rows.push(lastRow);
+				}
+				lastRow.fields.push(field);
+				if(field.fullWidth)
+				{
+					lastRow = null;
+				}
+			}
+
+			return rows;
+		},
+
+		"otherCriteriaItems": function() {
+			var items = [];
+			var defaultName = this.defaultField ? this.defaultField.name : null;
+
+			for(var i = 0; i < this.visibleFields.length; i++)
+			{
+				var field = this.visibleFields[i];
+				if(field.name === defaultName)
+				{
+					continue;
+				}
+
+				var display = this.formatCriteriaValue(this.formData.data[field.name]);
+				if(!display)
+				{
+					continue;
+				}
+
+				items.push((field.label || field.name) + ": " + display);
+			}
+
+			return items;
+		},
+
+		"otherCriteriaText": function() {
+			return this.otherCriteriaItems.join(", ");
+		},
+
+		"appliedCriteriaCount": function() {
+			return this.otherCriteriaItems.length;
 		}
 	},
 
@@ -116,6 +190,17 @@ formComponents['yk-search-form'] = {
 			{
 				this.activePageSize = newVal;
 			}
+		},
+
+		"formData.data": {
+			"deep": true,
+			"handler": function() {
+				this.onDefaultFieldValueMaybeChanged();
+			}
+		},
+
+		"advancedOpen": function() {
+			this.closeAdvancedLovDropdowns();
 		}
 	},
 	
@@ -134,12 +219,257 @@ formComponents['yk-search-form'] = {
 		var colSize = 12 / this.columnCount;
 		this.columnClass = "col-md-" + colSize;
 	},
+
+	"mounted": function() {
+		this._onDocClick = $.proxy(this.onDocumentClick, this);
+		this._onDocKeyDown = $.proxy(this.onDocumentKeyDown, this);
+		document.addEventListener("click", this._onDocClick);
+		document.addEventListener("keydown", this._onDocKeyDown);
+	},
+
+	"unmounted": function() {
+		document.removeEventListener("click", this._onDocClick);
+		document.removeEventListener("keydown", this._onDocKeyDown);
+	},
 	
 	"methods":
 	{
 		"setFormData": function(result) {
 			var modelDef = result.response.value || result.response.modelDef;
 			$modelDefService.divideModelRows(modelDef, this.modelFieldRows, this.columnCount);
+			this.collectVisibleFields();
+			this.lastDefaultValueKey = this.defaultField
+					? this.criteriaValueKey(this.formData.data[this.defaultField.name])
+					: "";
+			// Mount advanced fields with the collapsed widget so later dropdown opens reuse them.
+			this.advancedFieldsMounted = this.visibleFields.length > 1;
+		},
+
+		"collectVisibleFields": function() {
+			var fields = [];
+			for(var r = 0; r < this.modelFieldRows.length; r++)
+			{
+				var rowFields = this.modelFieldRows[r].fields || [];
+				for(var i = 0; i < rowFields.length; i++)
+				{
+					fields.push(rowFields[i]);
+				}
+			}
+
+			this.visibleFields = fields;
+			this.defaultField = this.resolveDefaultField(fields);
+		},
+
+		"resolveDefaultField": function(fields) {
+			if(!fields || fields.length === 0)
+			{
+				return null;
+			}
+
+			for(var i = 0; i < fields.length; i++)
+			{
+				if(fields[i].defaultSearchField)
+				{
+					return fields[i];
+				}
+			}
+
+			return fields[0];
+		},
+
+		"isEmptyCriteriaValue": function(value) {
+			if(value == null || value === "")
+			{
+				return true;
+			}
+
+			if(Array.isArray(value))
+			{
+				return value.length === 0;
+			}
+
+			return false;
+		},
+
+		"criteriaValueKey": function(value) {
+			if(this.isEmptyCriteriaValue(value))
+			{
+				return "";
+			}
+
+			try
+			{
+				return JSON.stringify(value);
+			}
+			catch(e)
+			{
+				return "" + value;
+			}
+		},
+
+		"formatCriteriaValue": function(value) {
+			if(this.isEmptyCriteriaValue(value))
+			{
+				return "";
+			}
+
+			if(Array.isArray(value))
+			{
+				var parts = [];
+				for(var i = 0; i < value.length; i++)
+				{
+					var item = this.formatCriteriaValue(value[i]);
+					if(item)
+					{
+						parts.push(item);
+					}
+				}
+				return parts.join(", ");
+			}
+
+			if(typeof value === "object")
+			{
+				if(value.label)
+				{
+					return "" + value.label;
+				}
+				if(value.name)
+				{
+					return "" + value.name;
+				}
+			}
+
+			return "" + value;
+		},
+
+		"isTextLikeDefaultField": function() {
+			if(!this.defaultField)
+			{
+				return true;
+			}
+
+			var type = this.defaultField.componentType;
+			return type === "yk-input-field" || type === "yk-textarea-field";
+		},
+
+		"onDefaultFieldValueMaybeChanged": function() {
+			if(!this.defaultField || this.isTextLikeDefaultField() || !this.searchPerformed)
+			{
+				return;
+			}
+
+			var key = this.criteriaValueKey(this.formData.data[this.defaultField.name]);
+			if(key === this.lastDefaultValueKey)
+			{
+				return;
+			}
+
+			this.lastDefaultValueKey = key;
+			this.search();
+		},
+
+		"onDefaultFieldEnter": function() {
+			this.commitDefaultFieldSearch();
+		},
+
+		"onDefaultFieldFocusOut": function(event) {
+			var next = event.relatedTarget;
+			if(next && this.$el.contains(next))
+			{
+				return;
+			}
+
+			this.commitDefaultFieldSearch();
+		},
+
+		"commitDefaultFieldSearch": function() {
+			if(!this.defaultField)
+			{
+				return;
+			}
+
+			var key = this.criteriaValueKey(this.formData.data[this.defaultField.name]);
+			if(key === this.lastDefaultValueKey && this.searchPerformed)
+			{
+				return;
+			}
+
+			this.lastDefaultValueKey = key;
+			this.search();
+		},
+
+		"blurCompactSearchButtons": function() {
+			var self = this;
+			this.$nextTick(function() {
+				if(!self.$el)
+				{
+					return;
+				}
+
+				var buttons = self.$el.querySelectorAll(".webutils-search-icon-btn, .webutils-search-dropdown-btn");
+				for(var i = 0; i < buttons.length; i++)
+				{
+					buttons[i].blur();
+				}
+			});
+		},
+
+		"searchFromCompact": function() {
+			this.search();
+			this.blurCompactSearchButtons();
+		},
+
+		"closeAdvancedLovDropdowns": function() {
+			if(!this.$el)
+			{
+				return;
+			}
+
+			var hosts = this.$el.querySelectorAll(".webutils-search-advanced-panel .multiselect");
+			for(var i = 0; i < hosts.length; i++)
+			{
+				var vnode = hosts[i].__vueParentComponent;
+				while(vnode)
+				{
+					if(vnode.proxy && typeof vnode.proxy.deactivate === "function")
+					{
+						vnode.proxy.deactivate();
+						break;
+					}
+					vnode = vnode.parent;
+				}
+			}
+		},
+
+		"toggleAdvanced": function() {
+			this.advancedOpen = !this.advancedOpen;
+			this.blurCompactSearchButtons();
+		},
+
+		"searchFromAdvanced": function() {
+			this.advancedOpen = false;
+			this.search();
+		},
+
+		"onDocumentClick": function(event) {
+			if(!this.advancedOpen || !this.$el)
+			{
+				return;
+			}
+
+			if(this.$el.contains(event.target))
+			{
+				return;
+			}
+
+			this.advancedOpen = false;
+		},
+
+		"onDocumentKeyDown": function(event) {
+			if(event.key === "Escape" && this.advancedOpen)
+			{
+				this.advancedOpen = false;
+			}
 		},
 		
 		"refreshSearch": function() {
@@ -155,6 +485,7 @@ formComponents['yk-search-form'] = {
 		 * Runs a new search from page 1 (Search button).
 		 */
 		"search": function() {
+			this.advancedOpen = false;
 			this.executeSearch(1);
 		},
 
@@ -177,6 +508,11 @@ formComponents['yk-search-form'] = {
 			if(this.formData.errorFields.length > 0)
 			{
 				return;
+			}
+
+			if(this.defaultField)
+			{
+				this.lastDefaultValueKey = this.criteriaValueKey(this.formData.data[this.defaultField.name]);
 			}
 
 			var pageNo = (typeof pageNumber === "number" && pageNumber > 0) ? pageNumber : 1;
@@ -221,22 +557,70 @@ formComponents['yk-search-form'] = {
 	},
 	
 	template: `
-		<div class="webutils-search-box">
-			<div :key="row.index" class="row" v-for="row in modelFieldRows">
-				<div :class="field.fullWidth ? 'col-md-12' : columnClass"
-						:key="field.index"
-						v-for="field in row.fields">
-					<component
-						:is="field.componentType"
-						:field="field"
-						v-model="formData.data[field.name]"
-						:enable-error="formData.displayErrors"
-						/>
+		<div class="webutils-search-box webutils-search-box-collapsed">
+			<div class="webutils-search-compact-row">
+				<div class="input-group webutils-search-input-group">
+					<div class="webutils-search-default-field"
+							v-if="defaultField"
+							@keydown.enter.prevent="onDefaultFieldEnter"
+							@focusout="onDefaultFieldFocusOut">
+						<component
+							:is="defaultField.componentType"
+							:field="defaultField"
+							:hide-label="true"
+							v-model="formData.data[defaultField.name]"
+							:enable-error="formData.displayErrors"
+							/>
+					</div>
+					<button :id="'yk-search-submit-' + queryName"
+							type="button"
+							tabindex="-1"
+							class="btn btn-outline-secondary webutils-search-icon-btn"
+							title="Search"
+							aria-label="Search"
+							@click="searchFromCompact">
+						<span class="bi bi-search" aria-hidden="true"></span>
+					</button>
+					<button v-if="hasAdvancedFields"
+							:id="'yk-search-advanced-' + queryName"
+							type="button"
+							tabindex="-1"
+							class="btn btn-outline-secondary dropdown-toggle webutils-search-dropdown-btn"
+							title="More search criteria"
+							aria-label="More search criteria"
+							:aria-expanded="advancedOpen ? 'true' : 'false'"
+							@click.stop="toggleAdvanced">
+					</button>
+				</div>
+
+				<div class="webutils-search-advanced-panel"
+						v-if="advancedFieldsMounted"
+						v-show="advancedOpen"
+						:id="'yk-search-advanced-panel-' + queryName"
+						@click.stop>
+					<div :key="row.index" class="row" v-for="row in advancedFieldRows">
+						<div :class="field.fullWidth ? 'col-md-12' : columnClass"
+								:key="field.index"
+								v-for="field in row.fields">
+							<component
+								:is="field.componentType"
+								:field="field"
+								v-model="formData.data[field.name]"
+								:enable-error="formData.displayErrors"
+								/>
+						</div>
+					</div>
+					<div class="webutils-search-actions">
+						<button :id="'yk-search-advanced-submit-' + queryName" type="button" class="btn btn-primary webutil-button" @click="searchFromAdvanced">Search</button>
+					</div>
 				</div>
 			</div>
-			
-			<div class="webutils-search-actions">
-				<button :id="'yk-search-submit-' + queryName" type="button" class="btn btn-primary webutil-button" @click="search">Search</button>
+
+			<div class="webutils-search-criteria-summary"
+					v-if="appliedCriteriaCount > 0"
+					:id="'yk-search-criteria-summary-' + queryName">
+				<span class="webutils-search-criteria-text">{{ otherCriteriaText }}</span>
+				<span class="webutils-search-criteria-count">(Criteria: {{ appliedCriteriaCount }})</span>
 			</div>
 		</div>
 	`
@@ -263,6 +647,32 @@ formComponents['yk-field-customizer'] = {
 		if(this.ykSearchResultsApi)
 		{
 			this.ykSearchResultsApi.unregisterFieldCustomizer(this.field, this);
+		}
+	},
+	"render": function() {
+		return null;
+	}
+};
+
+/**
+ * Registers a custom row renderer for search results.
+ * Place as a child of yk-search-results; default slot receives { row, selected }.
+ * When present, yk-search-results renders this layout instead of the table.
+ */
+formComponents['yk-row-customizer'] = {
+	"inject": {
+		"ykSearchResultsApi": { "default": null }
+	},
+	"mounted": function() {
+		if(this.ykSearchResultsApi)
+		{
+			this.ykSearchResultsApi.registerRowCustomizer(this);
+		}
+	},
+	"unmounted": function() {
+		if(this.ykSearchResultsApi)
+		{
+			this.ykSearchResultsApi.unregisterRowCustomizer(this);
 		}
 	},
 	"render": function() {
@@ -357,13 +767,40 @@ formComponents['yk-search-cell'] = {
 	}
 };
 
+/**
+ * Renders one search-result row using the registered row customizer slot.
+ */
+formComponents['yk-search-row'] = {
+	"props": {
+		"customizer": { "type": Object, "default": null },
+		"row": { "type": Object, "required": true },
+		"selected": { "type": Boolean, "default": false }
+	},
+	"render": function() {
+		if(this.customizer && this.customizer.$slots && this.customizer.$slots.default)
+		{
+			return this.customizer.$slots.default({
+				"row": this.row,
+				"selected": this.selected
+			});
+		}
+
+		return null;
+	}
+};
+
 formComponents['yk-search-results'] = {
 	"props": {
 		"title": { "type": String, "default": "" },
 		/**
 		 * Search query name — required to open/save per-user search settings.
 		 */
-		"queryName": { "type": String, "default": "" }
+		"queryName": { "type": String, "default": "" },
+		/**
+		 * When true, the results panel grows to about 95% of the remaining viewport
+		 * height. Header, actions, and pagination stay visible; the table body scrolls.
+		 */
+		"fillHeight": { "type": [Boolean, String], "default": false }
 	},
 
 	"emits": ["select", "double-click", "page-change", "settings-click", "settings-saved"],
@@ -374,6 +811,8 @@ formComponents['yk-search-results'] = {
 			"ykSearchResultsApi": {
 				"registerFieldCustomizer": function(field, cmp) { self.registerFieldCustomizer(field, cmp); },
 				"unregisterFieldCustomizer": function(field, cmp) { self.unregisterFieldCustomizer(field, cmp); },
+				"registerRowCustomizer": function(cmp) { self.registerRowCustomizer(cmp); },
+				"unregisterRowCustomizer": function(cmp) { self.unregisterRowCustomizer(cmp); },
 				"registerAction": function(cmp) { self.registerAction(cmp); },
 				"unregisterAction": function(cmp) { self.unregisterAction(cmp); }
 			}
@@ -394,6 +833,7 @@ formComponents['yk-search-results'] = {
 			"lastSelectedRow": -1,
 			"selectedRowData": null,
 			"fieldCustomizers": {},
+			"rowCustomizer": null,
 			"actions": [],
 			"floatingPanel": {
 				"visible": false,
@@ -412,7 +852,8 @@ formComponents['yk-search-results'] = {
 			"settingsId": null,
 			"settingsVersion": null,
 			"settingsPageSize": 5,
-			"settingsColumns": []
+			"settingsColumns": [],
+			"fillHeightPx": 0
 		}
 	},
 
@@ -465,16 +906,22 @@ formComponents['yk-search-results'] = {
 		"rowActions": function() {
 			return this.actions.filter(function(a) { return !!a.rowAction; });
 		},
+		"hasRowCustomizer": function() {
+			return this.rowCustomizer != null;
+		},
+		"showResultsHeader": function() {
+			return this.searchExecuted && (!this.hasRowCustomizer || !!this.title);
+		},
 		"toolbarActions": function() {
 			var list = this.globalActions.slice();
-			if(this.hasRowSelected)
+			if(!this.hasRowCustomizer && this.hasRowSelected)
 			{
 				list = list.concat(this.rowActions);
 			}
 			return list;
 		},
 		"showFloatingActions": function() {
-			return this.floatingPanel.visible && this.rowActions.length > 0 && this.hasRowSelected;
+			return !this.hasRowCustomizer && this.floatingPanel.visible && this.rowActions.length > 0 && this.hasRowSelected;
 		},
 		"tableStyle": function() {
 			var total = 0;
@@ -488,6 +935,16 @@ formComponents['yk-search-results'] = {
 				return {};
 			}
 			return { "width": total + "px" };
+		},
+		"fillHeightEnabled": function() {
+			return this.fillHeight === true || this.fillHeight === "true" || this.fillHeight === "";
+		},
+		"containerStyle": function() {
+			if(!this.fillHeightEnabled || !this.fillHeightPx)
+			{
+				return {};
+			}
+			return { "height": this.fillHeightPx + "px" };
 		},
 		"editableSettingsColumns": function() {
 			return this.settingsColumns.filter(function(c) { return !c.backend; });
@@ -509,6 +966,13 @@ formComponents['yk-search-results'] = {
 		document.addEventListener("mouseup", this._onDocMouseUp);
 		document.addEventListener("click", this._onDocClick);
 		document.addEventListener("keydown", this._onDocKeyDown);
+
+		if(this.fillHeightEnabled)
+		{
+			this._onWinResize = function() { self.updateFillHeight(); };
+			window.addEventListener("resize", this._onWinResize);
+			this.$nextTick($.proxy(this.updateFillHeight, this));
+		}
 	},
 
 	"unmounted": function() {
@@ -516,6 +980,11 @@ formComponents['yk-search-results'] = {
 		document.removeEventListener("mouseup", this._onDocMouseUp);
 		document.removeEventListener("click", this._onDocClick);
 		document.removeEventListener("keydown", this._onDocKeyDown);
+
+		if(this._onWinResize)
+		{
+			window.removeEventListener("resize", this._onWinResize);
+		}
 	},
 	
 	"methods":
@@ -530,6 +999,17 @@ formComponents['yk-search-results'] = {
 				var next = Object.assign({}, this.fieldCustomizers);
 				delete next[field];
 				this.fieldCustomizers = next;
+			}
+		},
+
+		"registerRowCustomizer": function(cmp) {
+			this.rowCustomizer = cmp;
+		},
+
+		"unregisterRowCustomizer": function(cmp) {
+			if(this.rowCustomizer === cmp)
+			{
+				this.rowCustomizer = null;
 			}
 		},
 
@@ -559,6 +1039,7 @@ formComponents['yk-search-results'] = {
 			this.pageNumber = searchResult.pageNumber > 0 ? searchResult.pageNumber : 1;
 			this.pageSize = searchResult.pageSize > 0 ? searchResult.pageSize : this.rowCount;
 			this.totalCount = searchResult.totalCount > 0 ? searchResult.totalCount : this.rowCount;
+			this.$nextTick($.proxy(this.updateFillHeight, this));
 			
 			var colIdx = 0;
 			
@@ -653,7 +1134,7 @@ formComponents['yk-search-results'] = {
 			
 			this.$emit("select", row.dataMap);
 
-			if(this.rowActions.length > 0 && event)
+			if(!this.hasRowCustomizer && this.rowActions.length > 0 && event)
 			{
 				this._ignoreNextDocClick = true;
 				this.showFloatingPanel(event.clientX, event.clientY);
@@ -1002,16 +1483,36 @@ formComponents['yk-search-results'] = {
 
 		"onColumnResizeEnd": function() {
 			this.resizeState = null;
+		},
+
+		/**
+		 * Sizes the results panel to about 95% of the remaining viewport height.
+		 */
+		"updateFillHeight": function() {
+			if(!this.fillHeightEnabled || !this.$el)
+			{
+				this.fillHeightPx = 0;
+				return;
+			}
+
+			var top = this.$el.getBoundingClientRect().top;
+			var available = window.innerHeight - top;
+			var height = Math.floor(available * 0.95);
+
+			this.fillHeightPx = height > 160 ? height : 160;
 		}
 	},
 	
 	template: `
-		<div class="webutils-search-results-container">
+		<div class="webutils-search-results-container"
+				:class="{'webutils-search-results-fill': fillHeightEnabled}"
+				:style="containerStyle">
 			<div style="display:none"><slot></slot></div>
 
-			<div class="webutils-search-results-header" v-if="searchExecuted">
+			<div class="webutils-search-results-header" v-if="showResultsHeader">
 				<div class="webutils-search-results-title">{{ title }}</div>
 				<button type="button"
+						v-if="!hasRowCustomizer"
 						class="btn btn-sm btn-light webutils-search-settings-btn"
 						id="yk-search-results-settings"
 						title="Settings"
@@ -1033,8 +1534,24 @@ formComponents['yk-search-results'] = {
 				</button>
 			</div>
 
-			<div class="content" v-if="searchExecuted &amp;&amp; hasRows">
-				<table class="webutils-search-results" :style="tableStyle">
+			<div class="content"
+					:class="{'webutils-search-results-cards': hasRowCustomizer}"
+					v-if="searchExecuted &amp;&amp; hasRows">
+				<div class="webutils-search-result-list" v-if="hasRowCustomizer">
+					<div :key="row.index"
+							class="webutils-search-result-row"
+							:class="{ selected: lastSelectedRow === parseInt(row.rowId, 10) }"
+							v-for="row in rows"
+							@click="selectRow(row, $event)"
+							@dblclick="onDoubleClick(row)">
+						<yk-search-row
+							:customizer="rowCustomizer"
+							:row="row.dataMap"
+							:selected="lastSelectedRow === parseInt(row.rowId, 10)"
+							/>
+					</div>
+				</div>
+				<table class="webutils-search-results" :style="tableStyle" v-else>
 					<thead>
 						<tr>
 							<th :key="heading.index"
@@ -1254,8 +1771,6 @@ formComponents['yk-model-form'] = {
 			],
 			"columnClass": "col-md-6",
 			
-			"fieldChangeListeners": {},
-			
 			"formStatusListener": null,
 			
 			/**
@@ -1311,6 +1826,8 @@ formComponents['yk-model-form'] = {
 	},
 	
 	"created": function() {
+		// keep listeners off reactive data so rebuilt maps do not retrigger updated()
+		this.fieldChangeListeners = {};
 		
 		if(this.modelValue) {
 			this.formData = this.modelValue;
@@ -1325,41 +1842,12 @@ formComponents['yk-model-form'] = {
 	"mounted": function() 
 	{
 		this.mountCompleted = true;
+		// first paint may already have fields when model-def is cached; updated() does not run then
+		this.$nextTick($.proxy(this.bindDependentLovFields, this));
 	},
 	
 	"updated": function() {
-		// Rebuild parent watchers each update (avoid accumulating duplicate listeners)
-		this.fieldChangeListeners = {};
-
-		for(let group of this.modelFieldGroups)
-		{
-			for(let row of group.rows)
-			{
-				for(let fld of row.fields)
-				{
-					if(!fld.lovDetails || !fld.lovDetails.parentField)
-					{
-						continue;
-					}
-					
-					let refFld = this.$refs["field_" + fld.index][0];
-					
-					let parentDetails = refFld.getParentDetails();
-					
-					if(!parentDetails)
-					{
-						continue;
-					}
-		
-					if(!this.fieldChangeListeners[parentDetails.name])
-					{
-						this.fieldChangeListeners[parentDetails.name] = [];
-					}
-					
-					this.fieldChangeListeners[parentDetails.name].push(parentDetails.callback);
-				}
-			}
-		}
+		this.bindDependentLovFields();
 	},
 	
 	"methods":
@@ -1368,6 +1856,59 @@ formComponents['yk-model-form'] = {
 			modelDef = $utils.deepClone(modelDef);
 			// Divide fields into groups and rows
 			$modelDefService.divideModelGroups(modelDef, this.modelFieldGroups, this.columnCount, this.groups);
+			this.$nextTick($.proxy(this.bindDependentLovFields, this));
+		},
+
+		/**
+		 * Registers parent-field listeners for dependent LOVs and seeds the current parent value
+		 * (needed when an existing record is loaded, not only when the parent later changes).
+		 */
+		"bindDependentLovFields": function() {
+			var listeners = {};
+
+			for(let group of this.modelFieldGroups)
+			{
+				for(let row of group.rows)
+				{
+					for(let fld of row.fields)
+					{
+						if(!fld.lovDetails || !fld.lovDetails.parentField)
+						{
+							continue;
+						}
+						
+						let fldRefs = this.$refs["field_" + fld.index];
+						let refFld = fldRefs && fldRefs[0];
+
+						if(!refFld || !refFld.getParentDetails)
+						{
+							continue;
+						}
+						
+						let parentDetails = refFld.getParentDetails();
+						
+						if(!parentDetails)
+						{
+							continue;
+						}
+			
+						if(!listeners[parentDetails.name])
+						{
+							listeners[parentDetails.name] = [];
+						}
+						
+						listeners[parentDetails.name].push(parentDetails.callback);
+
+						// pass current parent value (e.g. when existing record is loaded) to the dependent field
+						if(refFld.seedParentValue && this.formData)
+						{
+							refFld.seedParentValue(this.formData[parentDetails.name]);
+						}
+					}
+				}
+			}
+
+			this.fieldChangeListeners = listeners;
 		},
 
 		"onFieldValueChange": function(newVal, fieldInfo)
@@ -1387,12 +1928,41 @@ formComponents['yk-model-form'] = {
 				return;
 			}
 			
+			this.revalidateDependentFields(fieldInfo.name);
+			
 			let errFld = this.getFirstErrorField();
 			let formHasErrors = (errFld != null);
 			
 			if(this.formStatusListener) {
 				this.formStatusListener(formHasErrors);
 			}
+		},
+		
+		/**
+		 * Re-validates fields whose validations compare them with the specified (changed) field
+		 * (like greaterThan, lessThan, etc), so that their errors do not go stale.
+		 */
+		"revalidateDependentFields": function(changedFieldName)
+		{
+			this.$nextTick($.proxy(function() {
+				for(let group of this.modelFieldGroups)
+				{
+					for(let row of group.rows)
+					{
+						for(let fld of row.fields)
+						{
+							let dependent = fld.name != changedFieldName && (fld.validations || []).some(
+								(validation) => validation && validation.config && validation.config.field == changedFieldName);
+							
+							let fldRefs = dependent ? this.$refs["field_" + fld.index] : null;
+							
+							if(fldRefs && fldRefs[0] && fldRefs[0].validate) {
+								fldRefs[0].validate();
+							}
+						}
+					}
+				}
+			}, this));
 		},
 		
 		"raiseModelChangeEvent": function() {
@@ -1538,6 +2108,7 @@ formComponents['yk-model-form'] = {
 							
 							:field="field"
 							v-model="formData[field.name]"
+							:form-model="formData"
 							:enableError="enableError"
 							:server-error="serverErrors ? serverErrors[field.name] : null"
 							
@@ -1593,6 +2164,11 @@ formComponents['yk-multi-row-model-form'] = {
 		 * Server error messages for the rows.
 		 */
 		"serverErrors": {"type": Array, default: null},
+
+		/**
+		 * Number of nested-form columns per row. Must divide 12. Default 4.
+		 */
+		"columnCount": {"type": Number, "default": 4},
 	},
 	
 	"data": function() {
@@ -1736,6 +2312,13 @@ formComponents['yk-multi-row-model-form'] = {
 				// ignore
 			}
 			
+			// Rows without a label are most likely blank rows added by mistake, so remove without confirmation
+			if(label === undefined || label === null || String(label).trim().length == 0)
+			{
+				this.removeRowEntry(row);
+				return;
+			}
+			
 			$utils.confirm("Are you sure you want to remove entry: " + label, $.proxy(function(accepted) {
 				
 				if(!accepted)
@@ -1743,13 +2326,17 @@ formComponents['yk-multi-row-model-form'] = {
 					return;
 				}
 				
-				let idx = this.rows.indexOf(row);
-				
-				if(idx >= 0) {
-					this.rows.splice(idx, 1);
-					this.onValueChange();
-				}
+				this.removeRowEntry(row);
 			}, this));
+		},
+		
+		"removeRowEntry": function(row) {
+			let idx = this.rows.indexOf(row);
+			
+			if(idx >= 0) {
+				this.rows.splice(idx, 1);
+				this.onValueChange();
+			}
 		},
 
 		/**
@@ -1782,7 +2369,7 @@ formComponents['yk-multi-row-model-form'] = {
 				 -->
 				<div v-for="(row, rowIndex) in rows" :key="row._id" class="webutils-multi-row-model-form-row">
 				
-					<yk-model-form ref="nestedRowForm" :model-name="modelName" :column-count="4" :model-value="row" :enable-error="enableError" 
+					<yk-model-form ref="nestedRowForm" :model-name="modelName" :column-count="columnCount" :model-value="row" :enable-error="enableError" 
 						:server-errors="getRowServerError(rowIndex)"
 						:style="'margin: 5px 0px; border-radius: 10px; position: relative; border: 1px solid #c0c0c0; box-shadow: 0 2px 6px rgba(0,0,0,0.10);'"
 						@update:modelValue="onModelChange(rowIndex, $event)">
